@@ -1,7 +1,7 @@
 {
   "name": "courtsight-ai",
   "productName": "CourtSight-AI",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "main": "main.js",
@@ -54,6 +54,14 @@
     "win": {
       "target": "nsis",
       "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "CourtSight-AI",
+      "runAfterFinish": true
     }
   }
 }
