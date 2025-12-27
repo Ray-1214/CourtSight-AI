@@ -4,7 +4,7 @@
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue)](https://www.python.org/)
 [![Electron](https://img.shields.io/badge/Electron-React-cyan)](https://www.electronjs.org/)
 [![YOLO](https://img.shields.io/badge/AI-YOLOv8%2F11-green)](https://github.com/ultralytics/ultralytics)
-[![Download](https://img.shields.io/badge/Download-Latest_Release-success)](https://github.com/YOUR_USERNAME/YOUR_REPO_NAME/releases)
+[![Download](https://img.shields.io/badge/Download-Latest_Release-success)](https://github.com/Ray-1214/CourtSight-AI/releases)
 
 **[English](#en) | [中文](#zh)**
 
@@ -74,7 +74,7 @@ We are actively working towards **v4.0** with the following objectives:
 
 ### 📥 Quick Download (For Users)
 If you just want to use the app without modifying the code:
-1.  Go to the **[Releases Page](https://github.com/YOUR_USERNAME/YOUR_REPO_NAME/releases)**.
+1.  Go to the **[Releases Page](https://github.com/Ray-1214/CourtSight-AI/releases)**.
 2.  Download the latest installer (`.exe` file).
 3.  Run the installer to set up the application on your desktop.
 4.  **Important**: You still need to set up the Python environment below for the AI analysis to work.
@@ -196,7 +196,7 @@ npm run dev
 
 ### 📥 快速下載 (一般使用者)
 如果您不想修改程式碼，只想直接使用軟體：
-1.  前往 **[Releases 頁面](https://github.com/YOUR_USERNAME/YOUR_REPO_NAME/releases)**。
+1.  前往 **[Releases 頁面](https://github.com/Ray-1214/CourtSight-AI/releases)**。
 2.  下載最新的安裝檔 (`.exe` 檔案)。
 3.  執行安裝檔即可在桌面建立捷徑。
 4.  **重要**：您仍然需要依照下方說明設定 Python 環境，AI 分析功能才能正常運作。
