@@ -1,4 +1,4 @@
-# tennis_analysis_v3.0.0/backend/utils/bbox_utils.py
+# tennis_analysis_v1.0/backend/utils/bbox_utils.py
 # def get_center_of_bbox(bbox):
 #     x1, y1, x2, y2 = bbox
 #     center_x = int((x1 + x2) / 2)

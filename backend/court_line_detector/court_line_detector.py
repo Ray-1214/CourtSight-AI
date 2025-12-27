@@ -1,4 +1,4 @@
-# tennis_analysis_v3.0.0/backend/court_line_detector/court_line_detector.py
+# tennis_analysis_v1.0/backend/court_line_detector/court_line_detector.py
 import torch
 import torchvision.transforms as transforms
 import cv2

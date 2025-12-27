@@ -1,4 +1,4 @@
-# tennis_analysis_v3.0.0/backend/detectors/detect_players.py
+# tennis_analysis_v1.0/backend/detectors/detect_players.py
 
 # 任務：利用 YOLO 或其他模型偵測所有人（bounding boxes）
 

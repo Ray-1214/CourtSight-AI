@@ -1,4 +1,4 @@
-# CourtSight-AI (v3.0.0)
+# CourtSight-AI (v1.0)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue)](https://www.python.org/)
