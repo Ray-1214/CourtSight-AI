@@ -1,0 +1,55 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual Environments
+venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# Node.js / Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/build/
+frontend/.cache/
+frontend/coverage/
+
+# Electron / Release builds
+frontend/release/
+frontend/out/
+
+# VS Code
+.vscode/
+*.code-workspace
+
+# Project specific
+backend/cache/
+backend/videos/input_videos/
+backend/videos/output_videos/
+backend/videos/output_minicourt/
+
+# Large model files (Optional: Uncomment if you want to exclude models)
+# *.pt
+# *.pth
