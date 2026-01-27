@@ -25,8 +25,7 @@ from homography.court_homography import (
 	render_minicourt_video,
 )
 from analysis.ball_speed import update_ball_speed
-from event.racket_contact_detector import detect_racket_contacts
-from event.bounce_detector import detect_bounces
+from event_test.shot_based_detector import detect_events_shot_based, ShotDetectorConfig
 DATA_DIR = os.path.join(BASE_DIR, "..", "data")
 VIDEO_DIR = os.path.join(BASE_DIR, "..", "videos")
 
@@ -127,19 +126,16 @@ def run_pipeline(input_path: str, output_name: str | None = None):
 		smoothing_window=5,
 	)
 
-	print("偵測擊球事件 (racket contact)...")
-	contact_events = detect_racket_contacts(
-		world_json_path=world_json_path,
+	print("偵測擊球與彈跳事件 (shot-based detection)...")
+	cfg = ShotDetectorConfig()
+	cfg.fps = fps
+	contact_events, bounce_events = detect_events_shot_based(
 		video_json_path=video_json_path,
+		world_json_path=world_json_path,
+		config=cfg,
+		verbose=True,
 	)
 	print(f"擊球事件數量: {len(contact_events)}")
-
-	print("偵測球彈跳事件 (bounce)...")
-	bounce_events = detect_bounces(
-		world_json_path=world_json_path,
-		video_json_path=video_json_path,
-		contact_events=contact_events,
-	)
 	print(f"彈跳事件數量: {len(bounce_events)}")
 
 	actual_minicourt_path = render_minicourt_video(world_frames, minicourt_video_path, fps)

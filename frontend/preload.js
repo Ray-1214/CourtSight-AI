@@ -11,6 +11,19 @@ try {
     pickVideo: () => ipcRenderer.invoke('pick-video-file'),
     pickExecutable: () => ipcRenderer.invoke('pick-executable'),
     runPipeline: (payload) => ipcRenderer.invoke('run-pipeline', payload),
+
+    // VLM Assistant APIs
+    vlmAsk: (question, matchDataPath, pythonPath) =>
+      ipcRenderer.invoke('vlm-ask', { question, matchDataPath, pythonPath }),
+    vlmCheckStatus: () => ipcRenderer.invoke('vlm-check-status'),
+
+    // File System APIs
+    readDirectory: (dirPath) => ipcRenderer.invoke('read-directory', dirPath),
+    pickDirectory: () => ipcRenderer.invoke('pick-directory'),
+
+    // Analysis APIs
+    runServeAnalysis: (worldJsonPath, pythonPath) =>
+      ipcRenderer.invoke('run-serve-analysis', { worldJsonPath, pythonPath }),
   });
   window.__PRELOAD_READY__ = true;
 } catch (err) {

@@ -3,7 +3,8 @@ import path from 'node:path';
 import url from 'node:url';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir, stat } from 'node:fs/promises';
+import http from 'node:http';
 
 // __dirname shim for ES module
 const __filename = fileURLToPath(import.meta.url);
@@ -129,15 +130,21 @@ ipcMain.handle('run-pipeline', async (_event, payload = {}) => {
 
 function runCommand(cmd, args) {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args.filter(Boolean), { shell: false });
+    const child = spawn(cmd, args.filter(Boolean), {
+      shell: false,
+      env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+    });
     let stdout = '';
     let stderr = '';
 
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+
     child.stdout.on('data', (d) => {
-      stdout += d.toString();
+      stdout += d;
     });
     child.stderr.on('data', (d) => {
-      stderr += d.toString();
+      stderr += d;
     });
     child.on('error', (err) => reject(err));
     child.on('close', (code) => resolve({ code, stdout, stderr }));
@@ -154,6 +161,163 @@ function parsePipelineJson(stdout = '') {
     return null;
   }
 }
+
+// =============================================================================
+// VLM Assistant IPC Handlers
+// =============================================================================
+const vlmAssistantScript = path.join(projectRoot, 'backend', 'vlm', 'assistant.py');
+
+ipcMain.handle('vlm-ask', async (_event, payload = {}) => {
+  const { question, matchDataPath, pythonPath: pyPath } = payload;
+  if (!question || typeof question !== 'string') {
+    throw new Error('question is required');
+  }
+
+  const py = pyPath || process.env.TENNIS_PYTHON || defaultPythonPath;
+  if (!py) throw new Error('Python 路徑未設定');
+
+  const args = [vlmAssistantScript, '--question', question];
+  if (matchDataPath) {
+    args.push('--json', matchDataPath);
+  }
+
+  const { code, stdout, stderr } = await runCommand(py, args);
+  if (code !== 0) {
+    // Try to extract error message
+    return { error: stderr || 'VLM 執行失敗', answer: null };
+  }
+
+  // Parse the response - assistant.py prints the answer directly
+  const answer = stdout.trim();
+  return { error: null, answer };
+});
+
+ipcMain.handle('vlm-check-status', async () => {
+  return new Promise((resolve) => {
+    const req = http.request(
+      {
+        hostname: 'localhost',
+        port: 11434,
+        path: '/api/tags',
+        method: 'GET',
+        timeout: 3000,
+      },
+      (res) => {
+        let data = '';
+        res.on('data', (chunk) => (data += chunk));
+        res.on('end', () => {
+          try {
+            const json = JSON.parse(data);
+            resolve({ running: true, models: json.models || [] });
+          } catch {
+            resolve({ running: true, models: [] });
+          }
+        });
+      }
+    );
+    req.on('error', () => resolve({ running: false, models: [] }));
+    req.on('timeout', () => {
+      req.destroy();
+      resolve({ running: false, models: [] });
+    });
+    req.end();
+  });
+});
+
+// =============================================================================
+// File System IPC Handlers
+// =============================================================================
+const VIDEO_EXTENSIONS = ['.mp4', '.mov', '.mkv', '.avi', '.webm'];
+
+ipcMain.handle('read-directory', async (_event, dirPath) => {
+  if (typeof dirPath !== 'string') {
+    throw new Error('dirPath must be a string');
+  }
+
+  try {
+    const entries = await readdir(dirPath, { withFileTypes: true });
+    const result = [];
+
+    for (const entry of entries) {
+      const fullPath = path.join(dirPath, entry.name);
+      const isDir = entry.isDirectory();
+      const ext = path.extname(entry.name).toLowerCase();
+      const isVideo = VIDEO_EXTENSIONS.includes(ext);
+      const isJson = ext === '.json';
+
+      // Only include directories, videos, and json files
+      if (isDir || isVideo || isJson) {
+        let size = null;
+        if (!isDir) {
+          try {
+            const stats = await stat(fullPath);
+            size = stats.size;
+          } catch { /* ignore */ }
+        }
+        result.push({
+          name: entry.name,
+          path: fullPath,
+          isDirectory: isDir,
+          isVideo,
+          isJson,
+          size,
+        });
+      }
+    }
+
+    // Sort: directories first, then files alphabetically
+    result.sort((a, b) => {
+      if (a.isDirectory && !b.isDirectory) return -1;
+      if (!a.isDirectory && b.isDirectory) return 1;
+      return a.name.localeCompare(b.name);
+    });
+
+    return result;
+  } catch (err) {
+    throw new Error(`無法讀取目錄: ${err.message}`);
+  }
+});
+
+ipcMain.handle('pick-directory', async () => {
+  const res = await dialog.showOpenDialog({
+    properties: ['openDirectory'],
+  });
+  if (res.canceled || !res.filePaths?.length) return null;
+  return res.filePaths[0];
+});
+
+// =============================================================================
+// Analysis IPC Handlers
+// =============================================================================
+const serveAnalysisScript = path.join(projectRoot, 'backend', 'analysis', 'serve_analysis.py');
+
+ipcMain.handle('run-serve-analysis', async (_event, payload = {}) => {
+  const { worldJsonPath, pythonPath: pyPath } = payload;
+  if (!worldJsonPath || typeof worldJsonPath !== 'string') {
+    throw new Error('worldJsonPath is required');
+  }
+
+  const py = pyPath || process.env.TENNIS_PYTHON || defaultPythonPath;
+  if (!py) throw new Error('Python 路徑未設定');
+
+  const args = [serveAnalysisScript, '--json', worldJsonPath, '--output-json'];
+  const { code, stdout, stderr } = await runCommand(py, args);
+
+  if (code !== 0) {
+    return { error: stderr || '分析執行失敗', data: null };
+  }
+
+  try {
+    // Try to parse JSON output
+    const jsonMatch = stdout.match(/ANALYSIS_JSON:(.+)/);
+    if (jsonMatch) {
+      return { error: null, data: JSON.parse(jsonMatch[1].trim()) };
+    }
+    return { error: null, data: { raw: stdout } };
+  } catch {
+    return { error: null, data: { raw: stdout } };
+  }
+});
 
 app.whenReady().then(() => {
   createWindow();

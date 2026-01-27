@@ -44,12 +44,30 @@ frontend/out/
 .vscode/
 *.code-workspace
 
-# Project specific
+# Project specific - Cache and Output
 backend/cache/
 backend/videos/input_videos/
 backend/videos/output_videos/
 backend/videos/output_minicourt/
 
-# Large model files (Optional: Uncomment if you want to exclude models)
+# Test outputs and temporary files
+backend/*.pkl
+backend/*.txt
+backend/vlm_test/
+backend/information_test/
+backend/event_test/
+*.log
+
+# Test scripts (keep in git but mark as test)
+# backend/test*.py - keeping these for reference
+
+# Large model files (Optional)
 # *.pt
 # *.pth
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# Gemini/AI assistant artifacts
+.gemini/
