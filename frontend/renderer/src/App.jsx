@@ -15,7 +15,7 @@ export default function App() {
 
   // Panel states
   const [activePanel, setActivePanel] = useState('explorer'); // 'explorer' | 'settings'
-  const [analysisTab, setAnalysisTab] = useState('summary');
+  const [analysisTab, setAnalysisTab] = useState('rally');
 
   // Settings
   const [pythonPath, setPythonPath] = useState('');
@@ -118,9 +118,11 @@ export default function App() {
 
         // Try multiple possible JSON paths (order matters!)
         const possibleJsonPaths = [
-          // video1 -> world_coordinate_info.json
+          // New pipeline format: world_info_input_video1.json, world_info_input_video2.json, etc.
+          `${dataFolder}world_info_${videoName}.json`,
+          // video1 -> world_coordinate_info.json (legacy)
           videoName.includes('video1') ? defaultPaths?.world : null,
-          // video2 -> video_info_video2.json
+          // video2 -> video_info_video2.json (legacy)
           videoName.includes('video2') ? `${dataFolder}video_info_video2.json` : null,
           // Generic: video_info_XX.json format
           `${dataFolder}video_info_${videoName.replace('input_', '')}.json`,

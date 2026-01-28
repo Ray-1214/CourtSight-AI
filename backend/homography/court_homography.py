@@ -210,11 +210,17 @@ def save_world_coordinate_json(
 
 @dataclass
 class MiniCourtConfig:
-    scale: float = 20.0  # pixels per meter (縮小一半，原為 40.0)
-    margin: int = 30     # 邊距也稍微縮小
-    player_top_color: Tuple[int, int, int] = (0, 0, 255)
-    player_bottom_color: Tuple[int, int, int] = (0, 165, 255)
-    ball_color: Tuple[int, int, int] = (0, 255, 0)
+    scale: float = 20.0  # pixels per meter
+    margin: int = 30     # 邊距
+    # 改進配色 - 現代深綠色球場風格
+    court_bg_color: Tuple[int, int, int] = (26, 71, 42)        # 深綠草地
+    court_line_color: Tuple[int, int, int] = (255, 255, 255)   # 白線
+    net_color: Tuple[int, int, int] = (180, 180, 180)          # 灰色網
+    player_top_color: Tuple[int, int, int] = (79, 195, 247)    # 淺藍色 (上方球員)
+    player_bottom_color: Tuple[int, int, int] = (255, 183, 77) # 橙色 (下方球員)
+    ball_color: Tuple[int, int, int] = (76, 175, 80)           # 綠色
+    serve_marker_color: Tuple[int, int, int] = (255, 235, 59)  # 黃色 (發球標記)
+    winner_marker_color: Tuple[int, int, int] = (244, 67, 54)  # 紅色 (勝利球)
 
 
 def _world_to_canvas(points: np.ndarray, cfg: MiniCourtConfig) -> np.ndarray:
@@ -230,36 +236,40 @@ def draw_minicourt_background(cfg: MiniCourtConfig) -> np.ndarray:
     width_px = int(DOUBLES_WIDTH * cfg.scale) + cfg.margin * 2
     height_px = int(COURT_LENGTH * cfg.scale) + cfg.margin * 2
     canvas = np.zeros((height_px, width_px, 3), dtype=np.uint8)
-    canvas[:] = (30, 60, 90)
-
-    lines = [
-        (0, COURT_LENGTH),
-        (DOUBLES_WIDTH, COURT_LENGTH),
-        (0, 0),
-        (DOUBLES_WIDTH, 0),
-    ]
+    # 深色背景
+    canvas[:] = (20, 20, 25)
+    
+    # 球場區域填充
     keypoints = CANONICAL_WORLD_POINTS
-    poly = _world_to_canvas(keypoints[[0, 1, 3, 2]], cfg).astype(int)
-    cv2.polylines(canvas, [poly], isClosed=True, color=(255, 255, 255), thickness=2)
+    court_poly = _world_to_canvas(keypoints[[0, 1, 3, 2]], cfg).astype(int)
+    cv2.fillPoly(canvas, [court_poly], cfg.court_bg_color)
 
+    # 球場外框
+    cv2.polylines(canvas, [court_poly], isClosed=True, color=cfg.court_line_color, thickness=2)
+
+    # 單打線
     singles_poly = _world_to_canvas(keypoints[[4, 6, 7, 5]], cfg).astype(int)
-    cv2.polylines(canvas, [singles_poly], True, (255, 255, 255), 2)
+    cv2.polylines(canvas, [singles_poly], True, cfg.court_line_color, 1)
 
+    # 發球區垂直線
     for pair in [(8, 10), (9, 11)]:
         pts = _world_to_canvas(keypoints[list(pair)], cfg).astype(int)
-        cv2.line(canvas, tuple(pts[0]), tuple(pts[1]), (255, 255, 255), 2)
+        cv2.line(canvas, tuple(pts[0]), tuple(pts[1]), cfg.court_line_color, 1)
 
+    # 發球線
     service_line_far = _world_to_canvas(keypoints[[8, 9]], cfg).astype(int)
     service_line_near = _world_to_canvas(keypoints[[10, 11]], cfg).astype(int)
-    cv2.line(canvas, tuple(service_line_far[0]), tuple(service_line_far[1]), (255, 255, 255), 2)
-    cv2.line(canvas, tuple(service_line_near[0]), tuple(service_line_near[1]), (255, 255, 255), 2)
+    cv2.line(canvas, tuple(service_line_far[0]), tuple(service_line_far[1]), cfg.court_line_color, 1)
+    cv2.line(canvas, tuple(service_line_near[0]), tuple(service_line_near[1]), cfg.court_line_color, 1)
 
+    # 中線
     center_line = _world_to_canvas(keypoints[[12, 13]], cfg).astype(int)
-    cv2.line(canvas, tuple(center_line[0]), tuple(center_line[1]), (255, 255, 255), 2)
+    cv2.line(canvas, tuple(center_line[0]), tuple(center_line[1]), cfg.court_line_color, 1)
 
+    # 網子 (粗一點)
     net_y = COURT_LENGTH / 2.0
     net_pts = _world_to_canvas(np.array([[0, net_y], [DOUBLES_WIDTH, net_y]], dtype=np.float32), cfg).astype(int)
-    cv2.line(canvas, tuple(net_pts[0]), tuple(net_pts[1]), (200, 200, 200), 2)
+    cv2.line(canvas, tuple(net_pts[0]), tuple(net_pts[1]), cfg.net_color, 3)
 
     return canvas
 

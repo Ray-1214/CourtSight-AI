@@ -48,8 +48,8 @@ def run_pipeline(input_path: str, output_name: str | None = None):
 
 	output_video_path = os.path.join(output_video_dir, f"{basename}.mp4")
 	minicourt_video_path = os.path.join(minicourt_dir, f"minicourt_{basename}.mp4")
-	video_json_path = os.path.join(DATA_DIR, "video_info_generated.json")
-	world_json_path = os.path.join(DATA_DIR, "world_coordinate_info.json")
+	video_json_path = os.path.join(DATA_DIR, f"video_info_{basename}.json")
+	world_json_path = os.path.join(DATA_DIR, f"world_info_{basename}.json")
 
 	print(f"讀取影片中: {input_path}")
 	video_frames = read_video(input_path)
