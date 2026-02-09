@@ -15,7 +15,16 @@ try {
     // VLM Assistant APIs
     vlmAsk: (question, matchDataPath, pythonPath) =>
       ipcRenderer.invoke('vlm-ask', { question, matchDataPath, pythonPath }),
+    vlmAskWithImage: (question, images, matchDataPath, pythonPath) =>
+      ipcRenderer.invoke('vlm-ask-with-image', { question, images, matchDataPath, pythonPath }),
     vlmCheckStatus: () => ipcRenderer.invoke('vlm-check-status'),
+    extractFrame: (videoPath, frameIndex, pythonPath) =>
+      ipcRenderer.invoke('extract-frame', { videoPath, frameIndex, pythonPath }),
+
+    // VLM Server APIs (new - direct video analysis)
+    vlmAnalyzeVideo: (videoPath, question, matchData) =>
+      ipcRenderer.invoke('vlm-analyze-video', { videoPath, question, matchData }),
+    vlmServerHealth: () => ipcRenderer.invoke('vlm-server-health'),
 
     // File System APIs
     readDirectory: (dirPath) => ipcRenderer.invoke('read-directory', dirPath),

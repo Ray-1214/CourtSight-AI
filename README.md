@@ -31,7 +31,11 @@ Based on current analysis capabilities:
 3.  **Speed & Rally Metrics**:
     *   **Ball Speed Estimation**: Calculates average and peak speeds (km/h or m/s).
     *   **Shot Count**: Tracks rally length and identifies the decisive shot.
-4.  **Automated Pipeline**:
+4.  **🤖 AI Coach (VLM)**:
+    *   **Video Analysis**: Directly analyze match footage using Vision-Language Models.
+    *   **Interactive Q&A**: Ask questions about technique, tactics, and get personalized feedback.
+    *   **Powered by Ollama**: Uses local qwen3-vl model for privacy and speed.
+5.  **Automated Pipeline**:
     *   Designed to process full match videos (e.g., 3 hours) with batch processing capabilities.
 
 ---
@@ -130,6 +134,21 @@ npm install
 npm run dev
 ```
 
+### 3. AI Coach Setup (Optional)
+
+To enable the VLM AI Coach feature, install [Ollama](https://ollama.com/) and download the vision model:
+
+```bash
+# 1. Install Ollama from https://ollama.com/
+# 2. Download the vision model
+ollama pull qwen3-vl:latest
+
+# 3. Start Ollama (runs in background)
+ollama serve
+```
+
+> **Note**: The AI Coach requires 8GB+ VRAM for optimal performance. First analysis may take 2-5 minutes as the model loads.
+
 ---
 
 <div id="zh"></div>
@@ -153,7 +172,11 @@ npm run dev
 3.  **球速與數據統計**:
     *   **球速估算**: 計算平均球速與最高球速。
     *   **拍數分析**: 追蹤每一分的來回拍數，並識別得分關鍵拍。
-4.  **自動化流程**:
+4.  **🤖 AI 教練 (VLM)**:
+    *   **影片分析**: 使用視覺語言模型直接分析比賽影片。
+    *   **互動問答**: 詢問技術、戰術相關問題，獲得個人化回饋。
+    *   **Ollama 驅動**: 使用本機 qwen3-vl 模型，確保隱私與速度。
+5.  **自動化流程**:
     *   支援長時數（如 3 小時）比賽影片的批次自動化處理。
 
 ---
@@ -251,3 +274,19 @@ cd frontend
 npm install
 npm run dev
 ```
+
+### 3. AI 教練設定 (選用)
+
+若要啟用 VLM AI 教練功能，請安裝 [Ollama](https://ollama.com/) 並下載視覺模型：
+
+```bash
+# 1. 從 https://ollama.com/ 安裝 Ollama
+# 2. 下載視覺模型
+ollama pull qwen3-vl:latest
+
+# 3. 啟動 Ollama (背景執行)
+ollama serve
+```
+
+> **注意**: AI 教練建議 8GB+ 顯存以獲得最佳效能。首次分析可能需要 2-5 分鐘載入模型。
+

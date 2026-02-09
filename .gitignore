@@ -71,3 +71,7 @@ Thumbs.db
 
 # Gemini/AI assistant artifacts
 .gemini/
+
+# VLM Server
+backend/vlm/__pycache__/
+*.pyc

@@ -19,6 +19,12 @@ const ClearIcon = () => (
     </svg>
 );
 
+const VideoIcon = () => (
+    <svg viewBox="0 0 24 24" fill="currentColor" width="14" height="14">
+        <path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4z" />
+    </svg>
+);
+
 function ChatMessage({ message }) {
     const isUser = message.role === 'user';
     const isError = message.error;
@@ -38,7 +44,7 @@ function LoadingIndicator() {
                 <span></span>
                 <span></span>
             </div>
-            <span>思考中...</span>
+            <span>分析影片中...</span>
         </div>
     );
 }
@@ -50,15 +56,19 @@ export default function VLMAssistant({
     ollamaStatus,
     currentVideoName,
     analysisLoaded,
+    videoPath,
+    worldData,  // 分析數據
 }) {
     const [messages, setMessages] = useState([
         {
             role: 'assistant',
-            content: '你好！我是網球 AI 助教。🎾\n\n請問有什麼網球相關問題我可以幫助你？例如：\n• 發球技巧建議\n• 戰術分析\n• 訓練計劃',
+            content: '你好！我是網球 AI 助教。🎾\n\n載入影片後，我可以直接觀看並分析：\n• 發球姿勢和技術\n• 擊球動作\n• 戰術建議\n\n💡 選擇影片後，直接輸入問題，我會分析整段影片！',
         },
     ]);
     const [input, setInput] = useState('');
     const [loading, setLoading] = useState(false);
+    const [vlmServerStatus, setVlmServerStatus] = useState('offline');
+    const [includeVideo, setIncludeVideo] = useState(true);  // 是否附帶影片分析
     const chatContainerRef = useRef(null);
 
     // Scroll to bottom when new messages arrive
@@ -68,6 +78,23 @@ export default function VLMAssistant({
         }
     }, [messages]);
 
+    // Check VLM server status periodically
+    useEffect(() => {
+        const checkStatus = async () => {
+            if (!api?.vlmServerHealth) return;
+            try {
+                const result = await api.vlmServerHealth();
+                setVlmServerStatus(result.status === 'ok' ? 'online' : result.status);
+            } catch {
+                setVlmServerStatus('offline');
+            }
+        };
+        checkStatus();
+        const interval = setInterval(checkStatus, 10000);
+        return () => clearInterval(interval);
+    }, [api]);
+
+    // Send message with video analysis
     const handleSend = async () => {
         if (!input.trim() || loading) return;
         if (!api) {
@@ -82,11 +109,28 @@ export default function VLMAssistant({
 
         const userMessage = input.trim();
         setInput('');
-        setMessages((prev) => [...prev, { role: 'user', content: userMessage }]);
+
+        // Show user message with video indicator
+        const displayMessage = (includeVideo && videoPath)
+            ? `🎬 [分析影片] ${userMessage}`
+            : userMessage;
+        setMessages((prev) => [...prev, { role: 'user', content: displayMessage }]);
         setLoading(true);
 
         try {
-            const result = await api.vlmAsk(userMessage, matchDataPath, pythonPath);
+            let result;
+
+            if (includeVideo && videoPath && api.vlmAnalyzeVideo) {
+                // Use VLM server with video
+                result = await api.vlmAnalyzeVideo(
+                    videoPath,
+                    userMessage,
+                    worldData?.rally_analysis || null
+                );
+            } else {
+                // Fallback to text-only
+                result = await api.vlmAsk(userMessage, matchDataPath, pythonPath);
+            }
 
             if (result.error) {
                 setMessages((prev) => [
@@ -125,7 +169,17 @@ export default function VLMAssistant({
         ]);
     };
 
-    const isOnline = ollamaStatus?.running;
+    const getStatusColor = () => {
+        if (vlmServerStatus === 'online') return '#4caf50';
+        if (vlmServerStatus === 'offline') return '#f44336';
+        return '#ff9800';
+    };
+
+    const getStatusText = () => {
+        if (vlmServerStatus === 'online') return 'VLM 就緒';
+        if (vlmServerStatus === 'offline') return 'VLM 離線';
+        return 'VLM 載入中...';
+    };
 
     return (
         <div className="right-panel">
@@ -136,8 +190,13 @@ export default function VLMAssistant({
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <span
-                        className={`status-indicator ${isOnline ? 'online' : 'offline'}`}
-                        title={isOnline ? 'Ollama 運行中' : 'Ollama 未連接'}
+                        style={{
+                            width: 8,
+                            height: 8,
+                            borderRadius: '50%',
+                            background: getStatusColor(),
+                        }}
+                        title={getStatusText()}
                     />
                     <button
                         className="sidebar-header-btn"
@@ -151,14 +210,49 @@ export default function VLMAssistant({
 
             {/* Status Bar */}
             <div style={{
-                padding: '6px 12px',
+                padding: '8px 12px',
                 fontSize: 'var(--font-size-xs)',
                 color: 'var(--vscode-text-muted)',
                 borderBottom: '1px solid var(--vscode-border)',
                 background: 'rgba(0,0,0,0.2)',
             }}>
-                <div>📹 {currentVideoName || '未選擇影片'}</div>
-                <div>📊 {analysisLoaded ? '分析數據已載入' : '無分析數據'}</div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                    <div>
+                        <div>📹 {currentVideoName || '未選擇影片'}</div>
+                        <div>📊 {analysisLoaded ? '分析數據已載入' : '無分析數據'}</div>
+                    </div>
+                    <div style={{
+                        fontSize: '10px',
+                        color: getStatusColor(),
+                        fontWeight: 'bold',
+                    }}>
+                        {getStatusText()}
+                    </div>
+                </div>
+
+                {/* Video toggle */}
+                <label style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    cursor: 'pointer',
+                    marginTop: 4,
+                    padding: '4px 8px',
+                    background: includeVideo ? 'rgba(76,175,80,0.2)' : 'transparent',
+                    borderRadius: 4,
+                    transition: 'background 0.2s',
+                }}>
+                    <input
+                        type="checkbox"
+                        checked={includeVideo}
+                        onChange={(e) => setIncludeVideo(e.target.checked)}
+                        disabled={!videoPath}
+                        style={{ accentColor: '#4caf50' }}
+                    />
+                    <VideoIcon />
+                    <span>附帶影片分析</span>
+                    {!videoPath && <span style={{ color: '#888' }}>(請先選擇影片)</span>}
+                </label>
             </div>
 
             <div className="chat-container" ref={chatContainerRef}>
@@ -171,17 +265,22 @@ export default function VLMAssistant({
             <div className="chat-input-container">
                 <textarea
                     className="chat-input"
-                    placeholder="輸入問題... (Enter 發送)"
+                    placeholder={includeVideo && videoPath
+                        ? "輸入問題，我會分析影片..."
+                        : "輸入問題... (Enter 發送)"
+                    }
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
                     onKeyDown={handleKeyDown}
                     rows={1}
                     disabled={loading}
+                    style={includeVideo && videoPath ? { borderColor: '#4caf50' } : {}}
                 />
                 <button
                     className="chat-send-btn"
                     onClick={handleSend}
                     disabled={loading || !input.trim()}
+                    style={includeVideo && videoPath ? { background: '#4caf50' } : {}}
                 >
                     <SendIcon />
                 </button>

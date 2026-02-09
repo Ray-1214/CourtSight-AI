@@ -28,6 +28,54 @@ const defaultDataPaths = {
 const defaultPythonPath = 'C:/Users/Z0965/miniforge3/envs/tennis_env/python.exe';
 const pipelineScript = path.join(projectRoot, 'backend', 'pipeline', 'main.py');
 
+// VLM Server configuration
+const vlmServerScript = path.join(projectRoot, 'backend', 'vlm', 'server.py');
+const VLM_SERVER_PORT = 8765;
+const VLM_SERVER_URL = `http://127.0.0.1:${VLM_SERVER_PORT}`;
+let vlmServerProcess = null;
+
+// Start VLM server
+function startVlmServer() {
+  if (vlmServerProcess) return;
+
+  console.log('[VLM] Starting server...');
+  vlmServerProcess = spawn(defaultPythonPath, [
+    vlmServerScript,
+    '--port', String(VLM_SERVER_PORT),
+  ], {
+    shell: false,
+    env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  vlmServerProcess.stdout.on('data', (data) => {
+    console.log('[VLM]', data.toString().trim());
+  });
+
+  vlmServerProcess.stderr.on('data', (data) => {
+    console.error('[VLM ERROR]', data.toString().trim());
+  });
+
+  vlmServerProcess.on('close', (code) => {
+    console.log(`[VLM] Server exited with code ${code}`);
+    vlmServerProcess = null;
+  });
+
+  vlmServerProcess.on('error', (err) => {
+    console.error('[VLM] Failed to start:', err);
+    vlmServerProcess = null;
+  });
+}
+
+// Stop VLM server
+function stopVlmServer() {
+  if (vlmServerProcess) {
+    console.log('[VLM] Stopping server...');
+    vlmServerProcess.kill('SIGTERM');
+    vlmServerProcess = null;
+  }
+}
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1280,
@@ -192,6 +240,167 @@ ipcMain.handle('vlm-ask', async (_event, payload = {}) => {
   return { error: null, answer };
 });
 
+// VLM with images (vision API)
+const frameExtractorScript = path.join(projectRoot, 'backend', 'vlm', 'frame_extractor.py');
+
+ipcMain.handle('vlm-ask-with-image', async (_event, payload = {}) => {
+  const { question, images, matchDataPath, pythonPath: pyPath } = payload;
+  if (!question || typeof question !== 'string') {
+    throw new Error('question is required');
+  }
+
+  const py = pyPath || process.env.TENNIS_PYTHON || defaultPythonPath;
+  if (!py) throw new Error('Python 路徑未設定');
+
+  // Pass images as JSON argument
+  const args = [vlmAssistantScript, '--question', question, '--vision'];
+  if (matchDataPath) {
+    args.push('--json', matchDataPath);
+  }
+  if (images && images.length > 0) {
+    // Write images to temp file and pass path
+    const tempFile = path.join(app.getPath('temp'), 'vlm_images.json');
+    const fs = require('fs');
+    fs.writeFileSync(tempFile, JSON.stringify(images), 'utf-8');
+    args.push('--images-file', tempFile);
+  }
+
+  const { code, stdout, stderr } = await runCommand(py, args);
+  if (code !== 0) {
+    return { error: stderr || 'VLM 視覺分析失敗', answer: null };
+  }
+
+  return { error: null, answer: stdout.trim() };
+});
+
+// Extract single frame from video
+ipcMain.handle('extract-frame', async (_event, payload = {}) => {
+  const { videoPath, frameIndex, pythonPath: pyPath } = payload;
+  if (!videoPath) throw new Error('videoPath is required');
+  if (typeof frameIndex !== 'number') throw new Error('frameIndex is required');
+
+  const py = pyPath || process.env.TENNIS_PYTHON || defaultPythonPath;
+  if (!py) throw new Error('Python 路徑未設定');
+
+  // Use inline Python to extract frame
+  const script = `
+import cv2
+import base64
+import sys
+import json
+
+video_path = sys.argv[1]
+frame_idx = int(sys.argv[2])
+
+cap = cv2.VideoCapture(video_path)
+cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
+ret, frame = cap.read()
+cap.release()
+
+if ret:
+    _, buf = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
+    b64 = base64.b64encode(buf).decode('utf-8')
+    print(json.dumps({'success': True, 'image': b64}))
+else:
+    print(json.dumps({'success': False, 'error': 'Failed to extract frame'}))
+`;
+
+  const { code, stdout, stderr } = await runCommand(py, ['-c', script, videoPath, String(frameIndex)]);
+  if (code !== 0) {
+    return { success: false, error: stderr || 'Frame extraction failed' };
+  }
+
+  try {
+    return JSON.parse(stdout.trim());
+  } catch {
+    return { success: false, error: 'Failed to parse frame data' };
+  }
+});
+
+// VLM Analyze Video - calls the VLM server
+ipcMain.handle('vlm-analyze-video', async (_event, payload = {}) => {
+  const { videoPath, question, matchData } = payload;
+
+  if (!question) {
+    return { error: 'question is required', answer: null };
+  }
+
+  return new Promise((resolve) => {
+    // Build form data
+    const formData = new URLSearchParams();
+    formData.append('question', question);
+    formData.append('max_new_tokens', '512');
+    formData.append('stream', 'false');
+
+    if (videoPath) {
+      formData.append('video_path', videoPath);
+    }
+
+    if (matchData) {
+      formData.append('match_data', JSON.stringify(matchData));
+    }
+
+    const postData = formData.toString();
+    console.log('[VLM IPC] Sending request, video:', !!videoPath);
+
+    const req = http.request({
+      hostname: '127.0.0.1',
+      port: 8765,
+      path: '/analyze',
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'Content-Length': Buffer.byteLength(postData),
+      },
+      timeout: 10 * 60 * 1000, // 10 minutes
+    }, (res) => {
+      let data = '';
+      res.on('data', (chunk) => { data += chunk; });
+      res.on('end', () => {
+        console.log('[VLM IPC] Response received, status:', res.statusCode, 'length:', data.length);
+        if (res.statusCode === 200) {
+          try {
+            const result = JSON.parse(data);
+            resolve({ error: null, answer: result.text });
+          } catch (e) {
+            console.error('[VLM IPC] JSON parse error:', e.message);
+            resolve({ error: 'JSON 解析錯誤', answer: null });
+          }
+        } else {
+          resolve({ error: `VLM Server error (${res.statusCode}): ${data}`, answer: null });
+        }
+      });
+    });
+
+    req.on('error', (err) => {
+      console.error('[VLM IPC] Request error:', err.message);
+      resolve({ error: `VLM 請求失敗: ${err.message}`, answer: null });
+    });
+
+    req.on('timeout', () => {
+      console.error('[VLM IPC] Request timeout');
+      req.destroy();
+      resolve({ error: 'VLM 分析超時（10分鐘），請簡化問題後重試', answer: null });
+    });
+
+    req.write(postData);
+    req.end();
+  });
+});
+
+// VLM Health Check - also checks VLM server
+ipcMain.handle('vlm-server-health', async () => {
+  try {
+    const response = await fetch(`${VLM_SERVER_URL}/health`);
+    if (response.ok) {
+      return await response.json();
+    }
+    return { status: 'error', model_loaded: false };
+  } catch {
+    return { status: 'offline', model_loaded: false };
+  }
+});
+
 ipcMain.handle('vlm-check-status', async () => {
   return new Promise((resolve) => {
     const req = http.request(
@@ -320,6 +529,9 @@ ipcMain.handle('run-serve-analysis', async (_event, payload = {}) => {
 });
 
 app.whenReady().then(() => {
+  // Start VLM server
+  startVlmServer();
+
   createWindow();
 
   app.on('activate', () => {
@@ -330,7 +542,15 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
+  // Stop VLM server
+  stopVlmServer();
+
   if (process.platform !== 'darwin') {
     app.quit();
   }
+});
+
+app.on('quit', () => {
+  // Ensure VLM server is stopped
+  stopVlmServer();
 });

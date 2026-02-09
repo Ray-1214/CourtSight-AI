@@ -38,6 +38,8 @@ export default function App() {
 
   // Loading state
   const [loading, setLoading] = useState(false);
+  const [processing, setProcessing] = useState(false); // Pipeline processing
+  const [processingStatus, setProcessingStatus] = useState(''); // Processing status message
   const [error, setError] = useState('');
 
   // Get API reference
@@ -147,9 +149,43 @@ export default function App() {
         }
 
         if (!loaded) {
-          setWorldData(null);
-          setWorldJsonPath('');
-          console.warn('No matching analysis JSON found for:', videoName);
+          // No existing JSON found - auto-run pipeline
+          console.log('No JSON found for:', videoName, '- starting pipeline...');
+          setProcessing(true);
+          setProcessingStatus('正在分析影片，請稍候...');
+
+          try {
+            const result = await api.runPipeline({
+              inputPath: file.path,
+              pythonPath: pythonPath || undefined,
+            });
+
+            console.log('Pipeline completed:', result);
+            setProcessingStatus('分析完成，載入資料...');
+
+            // Wait a moment for file system to sync
+            await new Promise(r => setTimeout(r, 500));
+
+            // Try to load the generated JSON
+            const newJsonPath = `${dataFolder}world_info_${videoName}.json`;
+            try {
+              const data = await api.readJson(newJsonPath);
+              if (data && data.frames) {
+                setWorldData(data);
+                setWorldJsonPath(newJsonPath);
+                console.log('Loaded new analysis:', newJsonPath, data.frames.length, 'frames');
+              }
+            } catch (jsonErr) {
+              console.error('Failed to load generated JSON:', jsonErr);
+              setError('Pipeline 完成但無法載入分析資料');
+            }
+          } catch (pipelineErr) {
+            console.error('Pipeline failed:', pipelineErr);
+            setError(`Pipeline 執行失敗: ${pipelineErr.message}`);
+          } finally {
+            setProcessing(false);
+            setProcessingStatus('');
+          }
         }
       } catch (err) {
         setError(`無法載入影片: ${err.message}`);
@@ -217,6 +253,28 @@ export default function App() {
         </div>
       )}
 
+      {/* Processing overlay for pipeline */}
+      {processing && (
+        <div className="loading-overlay" style={{
+          background: 'rgba(0, 0, 0, 0.85)',
+          flexDirection: 'column',
+          gap: '16px'
+        }}>
+          <div className="spinner" style={{
+            width: '40px',
+            height: '40px',
+            border: '3px solid rgba(255,255,255,0.3)',
+            borderTop: '3px solid #4FC3F7',
+            borderRadius: '50%',
+            animation: 'spin 1s linear infinite'
+          }}></div>
+          <div style={{ fontSize: '16px', color: '#fff' }}>{processingStatus}</div>
+          <div style={{ fontSize: '12px', color: '#888' }}>
+            首次分析影片需要較長時間，請耐心等候
+          </div>
+        </div>
+      )}
+
       {/* Activity Bar */}
       <ActivityBar
         activePanel={activePanel}
@@ -271,6 +329,8 @@ export default function App() {
         ollamaStatus={ollamaStatus}
         currentVideoName={selectedFile?.name || null}
         analysisLoaded={!!worldData}
+        videoPath={selectedFile?.path || null}
+        worldData={worldData}
       />
 
       {/* Error Toast */}

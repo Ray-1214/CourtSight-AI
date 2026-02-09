@@ -45,7 +45,8 @@ class CoachConfig:
     """
     # Ollama 設定
     ollama_endpoint: str = "http://localhost:11434/api/generate"
-    ollama_model: str = "llama3.1:latest"  # 或 qwen3:8b
+    ollama_model: str = "qwen3:8b"  # 文字模型
+    vision_model: str = "qwen3-vl:latest"  # 視覺模型 (用戶已安裝)
     timeout: float = 120.0
     
     # 系統提示詞
@@ -202,6 +203,87 @@ class TennisCoach:
     def get_history(self) -> List[Dict[str, str]]:
         """取得對話歷史 / Get conversation history"""
         return self._conversation_history.copy()
+    
+    def ask_with_images(
+        self,
+        question: str,
+        images_base64: List[str],
+        match_data: Optional[Dict[str, Any]] = None,
+        frame_descriptions: Optional[List[str]] = None,
+    ) -> str:
+        """
+        使用影片幀進行視覺分析
+        Ask with video frames for visual analysis
+        
+        Args:
+            question: 問題內容
+            images_base64: base64 編碼的圖片列表
+            match_data: 可選的比賽數據
+            frame_descriptions: 每張圖片的描述 (如 "發球幀", "勝利球")
+        
+        Returns:
+            助教回答
+        """
+        if not images_base64:
+            return self.ask(question, match_data=match_data)
+        
+        # 建構視覺提示詞
+        vision_prompt = """你是一位專業的網球教練和視覺分析師。
+你可以觀看影片截圖並分析球員的技術動作。
+
+分析時請注意：
+- 球員的姿勢和站位
+- 揮拍動作的流暢度
+- 擊球點的位置
+- 可能的改進建議
+
+**請使用繁體中文回答。**
+"""
+        
+        prompt_parts = [vision_prompt]
+        
+        # 加入比賽數據
+        if match_data:
+            data_text = self._format_match_data(match_data)
+            prompt_parts.append(f"\n{data_text}\n")
+        
+        # 加入圖片描述
+        if frame_descriptions:
+            prompt_parts.append("\n[圖片說明]")
+            for i, desc in enumerate(frame_descriptions):
+                prompt_parts.append(f"- 圖 {i+1}: {desc}")
+        
+        prompt_parts.append(f"\n用戶問題: {question}\n\n教練分析:")
+        
+        full_prompt = "\n".join(prompt_parts)
+        
+        # 呼叫 Ollama Vision API
+        try:
+            response = requests.post(
+                self.config.ollama_endpoint,
+                json={
+                    "model": self.config.vision_model,
+                    "prompt": full_prompt,
+                    "images": images_base64,
+                    "stream": False,
+                    "options": {
+                        "temperature": 0.7,
+                        "num_predict": 1024,
+                    },
+                },
+                timeout=self.config.timeout,
+            )
+            response.raise_for_status()
+            result = response.json()
+            answer = result.get("response", "").strip()
+            return answer
+            
+        except requests.exceptions.ConnectionError:
+            return "[Error] Cannot connect to Ollama. Please run: ollama serve"
+        except requests.exceptions.Timeout:
+            return f"[Error] Request timeout after {self.config.timeout}s"
+        except Exception as e:
+            return f"[Error] {str(e)}"
 
 
 # =============================================================================
@@ -258,6 +340,8 @@ def main():
     parser.add_argument("--question", "-q", type=str, help="Single question (non-interactive mode)")
     parser.add_argument("--json", "-j", type=str, help="Path to world_coordinate_info.json")
     parser.add_argument("--model", "-m", type=str, default="llama3.1:latest", help="Ollama model name")
+    parser.add_argument("--vision", action="store_true", help="Use vision model for image analysis")
+    parser.add_argument("--images-file", type=str, help="Path to JSON file containing base64 images array")
     
     args = parser.parse_args()
     
@@ -275,7 +359,25 @@ def main():
             except Exception as e:
                 print(f"[Warning] Could not load match data: {e}", file=sys.stderr)
         
-        response = coach.ask(args.question, match_data=match_data, use_history=False)
+        # Vision mode with images
+        if args.vision and args.images_file:
+            try:
+                with open(args.images_file, 'r', encoding='utf-8') as f:
+                    images = json.load(f)
+                if isinstance(images, list) and images:
+                    response = coach.ask_with_images(
+                        args.question, 
+                        images, 
+                        match_data=match_data,
+                    )
+                else:
+                    response = coach.ask(args.question, match_data=match_data, use_history=False)
+            except Exception as e:
+                print(f"[Error] Failed to load images: {e}", file=sys.stderr)
+                response = coach.ask(args.question, match_data=match_data, use_history=False)
+        else:
+            response = coach.ask(args.question, match_data=match_data, use_history=False)
+        
         print(response)
         return
     
