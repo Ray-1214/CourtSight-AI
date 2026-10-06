@@ -28,6 +28,7 @@ env/
 ENV/
 env.bak/
 venv.bak/
+.venv/
 
 # Node.js / Frontend
 frontend/node_modules/

@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 
 const TABS = [
+    { id: 'overview', label: '綜合區' },
     { id: 'rally', label: '回合分析' },
     { id: 'player', label: '球員統計' },
     { id: 'depth', label: '深度分析' },
@@ -51,6 +52,11 @@ function useRallyAnalysis(worldData) {
                             postSpeed = s;
                         }
                     }
+                    const players = f?.players || [];
+                    const nearestPlayer = players
+                        .filter(p => (p.team === 'top' || p.team === 'bottom') && Array.isArray(p.world))
+                        .map(p => ({ team: p.team, distance: Math.hypot(p.world[0] - (ballWorld?.[0] ?? 0), p.world[1] - (ballWorld?.[1] ?? 0)) }))
+                        .sort((a, b) => a.distance - b.distance)[0];
                     contacts.push({
                         frameIndex: i,
                         time: f.time || i / fps,
@@ -59,7 +65,7 @@ function useRallyAnalysis(worldData) {
                         speed: postSpeed,
                         // 判斷是哪個球員擊球 (y < netY = 上方, y >= netY = 下方)
                         // 有 Y 座標時依座標判斷; 無座標時預設 bottom
-                        player: (typeof ballWorld?.[1] === 'number' && ballWorld[1] < COURT.netY) ? 'top' : 'bottom',
+                        player: nearestPlayer?.team || (typeof ballWorld?.[1] === 'number' && ballWorld[1] >= COURT.netY ? 'top' : 'bottom'),
                     });
                 }
             }
@@ -94,7 +100,7 @@ function useRallyAnalysis(worldData) {
             }
             if (rally.winner) {
                 // 勝利球所在區域判斷哪個球員得分
-                const winnerPlayer = rally.winner.y < COURT.netY ? 'bottom' : 'top';
+                const winnerPlayer = rally.winner.y < COURT.netY ? 'top' : 'bottom';
                 playerStats[winnerPlayer].winners++;
             }
         }
@@ -166,7 +172,7 @@ function finalizeRally(id, contacts, frames, fps, isLast = false) {
 }
 
 // 回合分析 Tab
-function RallyTab({ analysis }) {
+function RallyTab({ analysis, onSeek }) {
     if (!analysis) return <div className="file-tree-empty">載入分析數據後顯示</div>;
 
     return (
@@ -174,25 +180,38 @@ function RallyTab({ analysis }) {
             <div className="stats-grid">
                 <StatCard label="總回合數" value={analysis.rallies.length} color="#4CAF50" />
                 <StatCard label="總擊球數" value={analysis.totalShots} />
+                <StatCard label="推估比分" value={`▲${analysis.playerStats.top.winners} : ${analysis.playerStats.bottom.winners}▼`} hint="依偵測到的落點推估" />
                 <StatCard label="勝利球數" value={analysis.rallies.filter(r => r.winner).length} color="#f44336" />
                 <StatCard label="平均回合長度" value={analysis.rallies.length > 0 ? (analysis.totalShots / analysis.rallies.length).toFixed(1) : '—'} hint="擊球/回合" />
             </div>
 
             <div style={{ fontSize: '13px', color: '#888', marginTop: '8px' }}>回合詳情</div>
-            <div style={{ maxHeight: '150px', overflowY: 'auto' }}>
+            <div className="rally-list">
                 {analysis.rallies.map(rally => (
-                    <div key={rally.id} style={{
-                        padding: '8px 12px',
-                        background: 'rgba(255,255,255,0.03)',
-                        borderRadius: '6px',
-                        marginBottom: '6px',
-                        fontSize: '12px',
-                    }}>
-                        <strong>回合 {rally.id}</strong>
-                        <span style={{ marginLeft: '12px', color: '#aaa' }}>
-                            {rally.shotCount} 擊 | {rally.startTime.toFixed(1)}s - {rally.endTime.toFixed(1)}s
-                        </span>
-                        {rally.winner && <span style={{ marginLeft: '8px', color: '#f44336' }}>★ 有勝利球</span>}
+                    <div key={rally.id} className="rally-detail">
+                        <div className="rally-detail-header">
+                            <strong>回合 {rally.id}</strong>
+                            <span>{rally.shotCount} 擊 | {rally.startTime.toFixed(2)}s - {rally.endTime.toFixed(2)}s</span>
+                            {rally.winner && <span className="rally-winner">★ 推估勝利球</span>}
+                        </div>
+                        <div className="rally-shots">
+                            {[rally.serve, ...rally.shots].filter(Boolean).map((shot, index) => (
+                                <button
+                                    type="button"
+                                    key={`${rally.id}-${shot.frameIndex}`}
+                                    className="rally-shot"
+                                    onClick={() => onSeek?.(shot.time)}
+                                    title="跳到這次擊球"
+                                >
+                                    <span className={shot.player === 'top' ? 'player-top' : 'player-bottom'}>
+                                        #{index + 1} {shot.player === 'top' ? '▲' : '▼'}
+                                    </span>
+                                    <span>{index === 0 ? '發球' : '擊球'}</span>
+                                    <span>{typeof shot.speed === 'number' ? `${(shot.speed * 3.6).toFixed(1)} km/h` : '速度未測得'}</span>
+                                    <span>{shot.time.toFixed(2)}s</span>
+                                </button>
+                            ))}
+                        </div>
                     </div>
                 ))}
             </div>
@@ -207,8 +226,8 @@ function PlayerTab({ analysis }) {
     const { top, bottom } = analysis.playerStats;
 
     return (
-        <div style={{ display: 'flex', gap: '20px' }}>
-            <div style={{ flex: 1 }}>
+        <div className="player-stats">
+            <div>
                 <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#4FC3F7', marginBottom: '10px' }}>
                     ▲ 上方球員 (遠端)
                 </div>
@@ -218,7 +237,7 @@ function PlayerTab({ analysis }) {
                     <StatCard label="得分" value={top.winners} color="#4CAF50" />
                 </div>
             </div>
-            <div style={{ flex: 1 }}>
+            <div>
                 <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#FFB74D', marginBottom: '10px' }}>
                     ▼ 下方球員 (近端)
                 </div>
@@ -272,7 +291,7 @@ function SpeedTab({ analysis }) {
 }
 
 // 落點圖 Tab (Mini Court with Heatmap)
-function CourtTab({ analysis }) {
+function CourtTab({ analysis, compact = false }) {
     if (!analysis) return <div className="file-tree-empty">載入分析數據後顯示</div>;
 
     const courtWidth = 200;
@@ -329,8 +348,8 @@ function CourtTab({ analysis }) {
     };
 
     return (
-        <div style={{ display: 'flex', gap: '20px', alignItems: 'flex-start' }}>
-            <svg width={courtWidth} height={courtHeight} style={{ background: '#1a472a', borderRadius: '8px' }}>
+        <div className={`court-tab ${compact ? 'court-tab-compact' : ''}`}>
+            <svg width={courtWidth} height={courtHeight} viewBox={`0 0 ${courtWidth} ${courtHeight}`} role="img" aria-label="網球擊球熱力圖與落點" style={{ background: '#1a472a', borderRadius: '8px' }}>
                 {/* 熱力圖網格 */}
                 {heatmap.map((row, ri) =>
                     row.map((value, ci) => (
@@ -395,25 +414,48 @@ function CourtTab({ analysis }) {
     );
 }
 
-export default function AnalysisPanel({ activeTab, onTabChange, worldData }) {
+function OverviewTab({ analysis, onSeek }) {
+    if (!analysis) return <div className="file-tree-empty">載入分析數據後顯示</div>;
+
+    return (
+        <div className="overview-grid">
+            <section className="overview-court" aria-label="落點圖">
+                <h3>落點圖</h3>
+                <CourtTab analysis={analysis} compact />
+            </section>
+            <div className="overview-details">
+                <section className="overview-section"><h3>回合分析</h3><RallyTab analysis={analysis} onSeek={onSeek} /></section>
+                <section className="overview-section"><h3>球員統計</h3><PlayerTab analysis={analysis} /></section>
+                <section className="overview-section"><h3>深度分析</h3><DepthTab analysis={analysis} /></section>
+                <section className="overview-section"><h3>速度統計</h3><SpeedTab analysis={analysis} /></section>
+            </div>
+        </div>
+    );
+}
+
+export default function AnalysisPanel({ activeTab, onTabChange, worldData, onSeek, embedded = false }) {
     const analysis = useRallyAnalysis(worldData);
 
     return (
-        <div className="bottom-panel">
-            <div className="panel-tabs">
+        <div className={embedded ? 'assistant-analysis-panel' : 'bottom-panel'} id={embedded ? undefined : 'analysis-panel'}>
+            <div className="panel-tabs" role="tablist" aria-label="分析頁面">
                 {TABS.map((tab) => (
-                    <div
+                    <button
                         key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={activeTab === tab.id}
                         className={`panel-tab ${activeTab === tab.id ? 'active' : ''}`}
                         onClick={() => onTabChange(tab.id)}
                     >
                         {tab.label}
-                    </div>
+                    </button>
                 ))}
             </div>
 
             <div className="panel-content">
-                {activeTab === 'rally' && <RallyTab analysis={analysis} />}
+                {activeTab === 'overview' && <OverviewTab analysis={analysis} onSeek={onSeek} />}
+                {activeTab === 'rally' && <RallyTab analysis={analysis} onSeek={onSeek} />}
                 {activeTab === 'player' && <PlayerTab analysis={analysis} />}
                 {activeTab === 'depth' && <DepthTab analysis={analysis} />}
                 {activeTab === 'speed' && <SpeedTab analysis={analysis} />}

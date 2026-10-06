@@ -46,6 +46,7 @@ const VideoPlayer = forwardRef(function VideoPlayer(
     const [isPlaying, setIsPlaying] = useState(false);
     const [currentTime, setCurrentTime] = useState(0);
     const [duration, setDuration] = useState(0);
+    const [playbackError, setPlaybackError] = useState('');
 
     // Expose refs to parent
     useImperativeHandle(ref, () => ({
@@ -58,22 +59,30 @@ const VideoPlayer = forwardRef(function VideoPlayer(
         setCurrentTime(0);
         setDuration(0);
         setIsPlaying(false);
+        setPlaybackError('');
     }, [mainVideoUrl]);
 
     // Handle play/pause
-    const handlePlayPause = () => {
+    const handlePlayPause = async () => {
         const video = mainVideoRef.current;
-        if (!video) return;
+        if (!video || playbackError) return;
 
         if (isPlaying) {
             video.pause();
             minicourtRef.current?.pause();
+            setIsPlaying(false);
+            onPlayPause?.(false);
         } else {
-            video.play().catch(console.error);
-            minicourtRef.current?.play().catch(console.error);
+            try {
+                await video.play();
+                minicourtRef.current?.play().catch(console.error);
+                setIsPlaying(true);
+                onPlayPause?.(true);
+            } catch (error) {
+                console.error('Video playback failed:', error);
+                setPlaybackError('無法播放影片，請確認影片為 H.264 編碼的 MP4。');
+            }
         }
-        setIsPlaying(!isPlaying);
-        onPlayPause?.(!isPlaying);
     };
 
     // Handle video metadata loaded - get real duration
@@ -147,6 +156,7 @@ const VideoPlayer = forwardRef(function VideoPlayer(
                                 onLoadedMetadata={handleLoadedMetadata}
                                 onTimeUpdate={handleTimeUpdate}
                                 onEnded={handleEnded}
+                                onError={() => setPlaybackError('無法載入影片，請確認影片為 H.264 編碼的 MP4。')}
                             />
                         ) : (
                             <div className="video-placeholder">
@@ -154,6 +164,7 @@ const VideoPlayer = forwardRef(function VideoPlayer(
                                 <span>選擇左側影片檔案開始播放</span>
                             </div>
                         )}
+                        {playbackError && <div className="video-playback-error" role="alert">{playbackError}</div>}
                     </div>
 
                     {/* Mini-court */}
@@ -174,7 +185,7 @@ const VideoPlayer = forwardRef(function VideoPlayer(
                     <button
                         className="playback-btn"
                         onClick={handlePlayPause}
-                        disabled={!mainVideoUrl}
+                        disabled={!mainVideoUrl || !!playbackError}
                     >
                         {isPlaying ? <PauseIcon /> : <PlayIcon />}
                     </button>
@@ -187,7 +198,7 @@ const VideoPlayer = forwardRef(function VideoPlayer(
                         step={0.1}
                         value={currentTime}
                         onChange={handleSeek}
-                        disabled={!mainVideoUrl}
+                        disabled={!mainVideoUrl || !!playbackError}
                     />
 
                     <span className="playback-time">

@@ -1,4 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
+import AnalysisPanel from './AnalysisPanel';
+import CoachReply from './CoachReply';
 
 // Icons
 const BotIcon = () => (
@@ -31,7 +33,13 @@ function ChatMessage({ message }) {
 
     return (
         <div className={`chat-message ${isUser ? 'user' : 'assistant'} ${isError ? 'error' : ''}`}>
-            {message.content}
+            {isUser || isError ? message.content : <>
+                <CoachReply content={message.content} />
+                {message.fromModel && <details className="coach-raw">
+                    <summary>查看原始回覆</summary>
+                    <pre>{message.content}</pre>
+                </details>}
+            </>}
         </div>
     );
 }
@@ -49,6 +57,67 @@ function LoadingIndicator() {
     );
 }
 
+function HistoryVideos({ api, rootFolder, currentVideoName, onSelectVideo, onPickFolder }) {
+    const [videos, setVideos] = useState([]);
+    const [folder, setFolder] = useState('');
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
+    const [refreshKey, setRefreshKey] = useState(0);
+
+    useEffect(() => {
+        if (!api) return;
+        let cancelled = false;
+        setLoading(true);
+        setError('');
+        (async () => {
+            try {
+                const defaultPaths = await api.getDefaultPaths();
+                const videoFolder = rootFolder || defaultPaths.inputVideoDir;
+                const entries = await api.readDirectory(videoFolder);
+                if (!cancelled) {
+                    setFolder(videoFolder);
+                    setVideos(entries.filter(item => item.isVideo));
+                }
+            } catch (err) {
+                if (!cancelled) setError(err.message);
+            } finally {
+                if (!cancelled) setLoading(false);
+            }
+        })();
+        return () => { cancelled = true; };
+    }, [api, rootFolder, refreshKey]);
+
+    return (
+        <div className="assistant-history">
+            <div className="assistant-history-header">
+                <div><strong>歷史影片</strong><span title={folder}>{folder}</span></div>
+                <button type="button" onClick={() => setRefreshKey(key => key + 1)}>重新整理</button>
+            </div>
+            {loading && <div className="file-tree-empty">載入影片中...</div>}
+            {!loading && error && <div className="file-tree-empty" role="alert">{error}</div>}
+            {!loading && !error && videos.length === 0 && (
+                <div className="file-tree-empty">
+                    <p>目前資料夾沒有影片</p>
+                    <button type="button" className="settings-btn" onClick={onPickFolder}>選擇影片資料夾</button>
+                </div>
+            )}
+            {!loading && !error && videos.map(video => (
+                <button
+                    type="button"
+                    key={video.path}
+                    className={`assistant-history-item ${video.name === currentVideoName ? 'selected' : ''}`}
+                    onClick={() => onSelectVideo(video)}
+                    title={video.path}
+                >
+                    <VideoIcon />
+                    <span>{video.name}</span>
+                    {typeof video.size === 'number' && <small>{(video.size / 1048576).toFixed(1)} MB</small>}
+                </button>
+            ))}
+        </div>
+    );
+}
+
 export default function VLMAssistant({
     api,
     pythonPath,
@@ -58,11 +127,18 @@ export default function VLMAssistant({
     analysisLoaded,
     videoPath,
     worldData,  // 分析數據
+    analysisTab,
+    onAnalysisTabChange,
+    onSeek,
+    rootFolder,
+    onSelectVideo,
+    onPickFolder,
 }) {
+    const [activeSection, setActiveSection] = useState('results');
     const [messages, setMessages] = useState([
         {
             role: 'assistant',
-            content: '你好！我是網球 AI 助教。🎾\n\n載入影片後，我可以直接觀看並分析：\n• 發球姿勢和技術\n• 擊球動作\n• 戰術建議\n\n💡 選擇影片後，直接輸入問題，我會分析整段影片！',
+            content: '你好！我是網球 AI 助教。🎾\n\n選擇影片後，你可以問我：\n- 畫面中的球員站位\n- 可見的擊球準備姿勢\n- 可執行的練習建議\n\n目前依影片擷取的靜態畫面回答；連續動作不能只靠單張畫面確認。',
         },
     ]);
     const [input, setInput] = useState('');
@@ -140,7 +216,7 @@ export default function VLMAssistant({
             } else {
                 setMessages((prev) => [
                     ...prev,
-                    { role: 'assistant', content: result.answer || '(無回應)' },
+                    { role: 'assistant', content: result.answer || '(無回應)', fromModel: true },
                 ]);
             }
         } catch (err) {
@@ -186,7 +262,7 @@ export default function VLMAssistant({
             <div className="right-panel-header">
                 <div className="right-panel-title">
                     <BotIcon />
-                    Tennis Coach
+                    網球比賽分析助手
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <span
@@ -198,16 +274,34 @@ export default function VLMAssistant({
                         }}
                         title={getStatusText()}
                     />
-                    <button
+                    {activeSection === 'chat' && <button
                         className="sidebar-header-btn"
                         onClick={handleClear}
                         title="清除對話"
                     >
                         <ClearIcon />
-                    </button>
+                    </button>}
                 </div>
             </div>
 
+            <div className="assistant-section-tabs" role="tablist" aria-label="分析助手頁面">
+                {[
+                    ['chat', '對話'],
+                    ['results', '分析結果'],
+                    ['history', '歷史影片'],
+                ].map(([id, label]) => (
+                    <button
+                        key={id}
+                        type="button"
+                        role="tab"
+                        aria-selected={activeSection === id}
+                        className={activeSection === id ? 'active' : ''}
+                        onClick={() => setActiveSection(id)}
+                    >{label}</button>
+                ))}
+            </div>
+
+            {activeSection === 'chat' && <>
             {/* Status Bar */}
             <div style={{
                 padding: '8px 12px',
@@ -253,6 +347,9 @@ export default function VLMAssistant({
                     <span>附帶影片分析</span>
                     {!videoPath && <span style={{ color: '#888' }}>(請先選擇影片)</span>}
                 </label>
+                {includeVideo && videoPath && (
+                    <div className="assistant-vision-note">目前以擷取畫面回答；動作過程與球速請參考分析數據。</div>
+                )}
             </div>
 
             <div className="chat-container" ref={chatContainerRef}>
@@ -285,6 +382,27 @@ export default function VLMAssistant({
                     <SendIcon />
                 </button>
             </div>
+            </>}
+
+            {activeSection === 'results' && (
+                <AnalysisPanel
+                    embedded
+                    activeTab={analysisTab}
+                    onTabChange={onAnalysisTabChange}
+                    worldData={worldData}
+                    onSeek={onSeek}
+                />
+            )}
+
+            {activeSection === 'history' && (
+                <HistoryVideos
+                    api={api}
+                    rootFolder={rootFolder}
+                    currentVideoName={currentVideoName}
+                    onSelectVideo={(video) => { onSelectVideo(video); setActiveSection('results'); }}
+                    onPickFolder={onPickFolder}
+                />
+            )}
         </div>
     );
 }

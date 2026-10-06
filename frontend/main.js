@@ -3,7 +3,7 @@ import path from 'node:path';
 import url from 'node:url';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
-import { readFile, readdir, stat } from 'node:fs/promises';
+import { readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 
 // __dirname shim for ES module
@@ -22,10 +22,11 @@ if (isDev) {
 const defaultDataPaths = {
   world: path.join(projectRoot, 'backend', 'data', 'world_coordinate_info.json'),
   video: path.join(projectRoot, 'backend', 'data', 'video_info_generated.json'),
+  inputVideoDir: path.join(projectRoot, 'backend', 'videos', 'input_videos'),
   outputVideo: path.join(projectRoot, 'backend', 'videos', 'output_videos', 'output_video1.mp4'),
   minicourtVideo: path.join(projectRoot, 'backend', 'videos', 'output_minicourt', 'minicourt_output_video1.mp4'),
 };
-const defaultPythonPath = 'C:/Users/Z0965/miniforge3/envs/tennis_env/python.exe';
+const defaultPythonPath = process.env.TENNIS_PYTHON || 'python';
 const pipelineScript = path.join(projectRoot, 'backend', 'pipeline', 'main.py');
 
 // VLM Server configuration
@@ -91,7 +92,6 @@ function createWindow() {
 
   if (isDev) {
     win.loadURL('http://localhost:5173');
-    win.webContents.openDevTools({ mode: 'detach' });
   } else {
     const indexPath = url.pathToFileURL(path.join(__dirname, 'dist', 'index.html')).toString();
     win.loadURL(indexPath);
@@ -260,8 +260,7 @@ ipcMain.handle('vlm-ask-with-image', async (_event, payload = {}) => {
   if (images && images.length > 0) {
     // Write images to temp file and pass path
     const tempFile = path.join(app.getPath('temp'), 'vlm_images.json');
-    const fs = require('fs');
-    fs.writeFileSync(tempFile, JSON.stringify(images), 'utf-8');
+    await writeFile(tempFile, JSON.stringify(images), 'utf-8');
     args.push('--images-file', tempFile);
   }
 

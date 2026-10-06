@@ -9,13 +9,23 @@ import AnalysisPanel from './components/AnalysisPanel';
 import VLMAssistant from './components/VLMAssistant';
 import SettingsPanel from './components/SettingsPanel';
 
+const DEFAULT_PANEL_HEIGHT = 200;
+const MIN_PANEL_HEIGHT = 140;
+const MIN_VIDEO_HEIGHT = 160;
+const SPLITTER_HEIGHT = 24;
+
+function clampPanelHeight(height) {
+  const maxHeight = Math.max(MIN_PANEL_HEIGHT, window.innerHeight - MIN_VIDEO_HEIGHT - SPLITTER_HEIGHT);
+  return Math.min(Math.max(height, MIN_PANEL_HEIGHT), maxHeight);
+}
+
 export default function App() {
   // API reference
   const [apiReady, setApiReady] = useState(false);
 
   // Panel states
   const [activePanel, setActivePanel] = useState('explorer'); // 'explorer' | 'settings'
-  const [analysisTab, setAnalysisTab] = useState('rally');
+  const [analysisTab, setAnalysisTab] = useState('overview');
 
   // Settings
   const [pythonPath, setPythonPath] = useState('');
@@ -32,6 +42,61 @@ export default function App() {
   const [currentTime, setCurrentTime] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const videoRef = useRef(null);
+  const dragStartRef = useRef(null);
+  const [panelHeight, setPanelHeight] = useState(() => {
+    try {
+      const saved = Number(window.localStorage.getItem('courtsight-panel-height'));
+      return clampPanelHeight(Number.isFinite(saved) && saved > 0 ? saved : DEFAULT_PANEL_HEIGHT);
+    } catch {
+      return clampPanelHeight(DEFAULT_PANEL_HEIGHT);
+    }
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('courtsight-panel-height', String(panelHeight));
+    } catch {
+      // The layout still works when storage is unavailable.
+    }
+  }, [panelHeight]);
+
+  useEffect(() => {
+    const handleResize = () => setPanelHeight((height) => clampPanelHeight(height));
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  const handleSplitterPointerDown = (event) => {
+    if (event.button !== 0) return;
+    dragStartRef.current = { pointerId: event.pointerId, y: event.clientY, height: panelHeight };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  };
+
+  const handleSplitterPointerMove = (event) => {
+    const drag = dragStartRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    setPanelHeight(clampPanelHeight(drag.height + drag.y - event.clientY));
+  };
+
+  const handleSplitterPointerUp = (event) => {
+    if (dragStartRef.current?.pointerId !== event.pointerId) return;
+    dragStartRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  const handleSplitterKeyDown = (event) => {
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      setPanelHeight((height) => clampPanelHeight(height + (event.key === 'ArrowUp' ? 24 : -24)));
+    }
+  };
+
+  const toggleAnalysisSize = () => {
+    setPanelHeight((height) => clampPanelHeight(height > 300 ? DEFAULT_PANEL_HEIGHT : window.innerHeight * 0.7));
+  };
 
   // Ollama status
   const [ollamaStatus, setOllamaStatus] = useState({ running: false, models: [] });
@@ -108,6 +173,9 @@ export default function App() {
       try {
         setLoading(true);
         setError('');
+        setWorldData(null);
+        setWorldJsonPath('');
+        setMinicourtUrl('');
         const url = await api.toFileUrl(file.path);
         setMainVideoUrl(url);
         setIsPlaying(false);
@@ -244,8 +312,15 @@ export default function App() {
     setCurrentTime(time);
   };
 
+  const seekVideoTo = (time) => {
+    const video = videoRef.current?.mainVideo;
+    if (video && Number.isFinite(time)) {
+      video.currentTime = time;
+    }
+  };
+
   return (
-    <div className="vscode-layout">
+    <div className="vscode-layout" style={{ '--panel-height': `${panelHeight}px` }}>
       {/* Loading overlay */}
       {loading && (
         <div className="loading-overlay">
@@ -314,11 +389,40 @@ export default function App() {
         currentFile={selectedFile}
       />
 
+      <div
+        className="layout-splitter"
+        role="separator"
+        tabIndex={0}
+        aria-label="調整影片與分析區高度"
+        aria-orientation="horizontal"
+        aria-controls="analysis-panel"
+        aria-valuemin={MIN_PANEL_HEIGHT}
+        aria-valuemax={Math.max(MIN_PANEL_HEIGHT, window.innerHeight - MIN_VIDEO_HEIGHT - SPLITTER_HEIGHT)}
+        aria-valuenow={panelHeight}
+        onPointerDown={handleSplitterPointerDown}
+        onPointerMove={handleSplitterPointerMove}
+        onPointerUp={handleSplitterPointerUp}
+        onPointerCancel={handleSplitterPointerUp}
+        onKeyDown={handleSplitterKeyDown}
+        title="拖曳調整高度；方向鍵也可調整"
+      >
+        <span className="layout-splitter-grip" aria-hidden="true" />
+        <button
+          type="button"
+          className="layout-splitter-action"
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={toggleAnalysisSize}
+        >
+          {panelHeight > 300 ? '還原版面' : '放大分析區'}
+        </button>
+      </div>
+
       {/* Bottom Panel - Analysis */}
       <AnalysisPanel
         activeTab={analysisTab}
         onTabChange={setAnalysisTab}
         worldData={worldData}
+        onSeek={seekVideoTo}
       />
 
       {/* Right Panel - VLM Assistant */}
@@ -331,6 +435,12 @@ export default function App() {
         analysisLoaded={!!worldData}
         videoPath={selectedFile?.path || null}
         worldData={worldData}
+        analysisTab={analysisTab}
+        onAnalysisTabChange={setAnalysisTab}
+        onSeek={seekVideoTo}
+        rootFolder={rootFolder}
+        onSelectVideo={handleSelectFile}
+        onPickFolder={handlePickFolder}
       />
 
       {/* Error Toast */}

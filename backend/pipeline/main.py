@@ -25,7 +25,7 @@ from homography.court_homography import (
 	render_minicourt_video,
 )
 from analysis.ball_speed import update_ball_speed
-from event_test.shot_based_detector import detect_events_shot_based, ShotDetectorConfig
+from event.alternating_detector import detect_alternating_events
 DATA_DIR = os.path.join(BASE_DIR, "..", "data")
 VIDEO_DIR = os.path.join(BASE_DIR, "..", "videos")
 
@@ -58,7 +58,8 @@ def run_pipeline(input_path: str, output_name: str | None = None):
 
 	# 1. Player Tracking
 	print("執行 Player Tracking...")
-	player_tracker = PlayerTracker(model_path="yolo11s.pt", conf=0.25)
+	player_model_path = os.path.join(BASE_DIR, "..", "models", "yolo11s.pt")
+	player_tracker = PlayerTracker(model_path=player_model_path, conf=0.25)
 	player_detections = player_tracker.detect_and_track_frames(video_frames)
 
 	# 2. Court Line Detection
@@ -126,14 +127,10 @@ def run_pipeline(input_path: str, output_name: str | None = None):
 		smoothing_window=5,
 	)
 
-	print("偵測擊球與彈跳事件 (shot-based detection)...")
-	cfg = ShotDetectorConfig()
-	cfg.fps = fps
-	contact_events, bounce_events = detect_events_shot_based(
-		video_json_path=video_json_path,
+	print("偵測擊球與彈跳事件...")
+	contact_events, bounce_events = detect_alternating_events(
 		world_json_path=world_json_path,
-		config=cfg,
-		verbose=True,
+		video_json_path=video_json_path,
 	)
 	print(f"擊球事件數量: {len(contact_events)}")
 	print(f"彈跳事件數量: {len(bounce_events)}")
